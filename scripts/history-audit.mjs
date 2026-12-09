@@ -172,6 +172,12 @@ const QUESTION_START =
 
 // ── checks ────────────────────────────────────────────────────────────────
 const flagged = []; // {row, reasons:[], diff}
+// Spoken retractions. "i mean" and "actually" are also ordinary speech, so a hit is a flag to read, not a verdict.
+const CORRECTION_MARKERS = [
+  /\b(scratch that|no wait|no, wait|wait, no|(?:no|sorry|wait)[, ]+make that|sorry, i meant|i meant to say|let me rephrase|or rather)\b/i,
+  /\b(, i mean,?|, actually,?|no, i mean)\s/i,
+];
+const corrections = { seen: 0, left: 0 };
 const subs = new Map(); // "heard -> pasted" => {count, examples}
 let liveCount = 0;
 
@@ -225,6 +231,24 @@ for (const r of rows) {
     const saidQ = QUESTION_START.test(said.trim()) || said.includes("?");
     if (saidQ && !fin.includes("?") && (fw.length > sw.length || /^(yes|no|sure)\b/.test(finLow))) {
       reasons.push("question went in, no question came out (answered?)");
+    }
+
+    // Self-corrections (Ben, 2026-12-09: "when I correct myself Typr needs to identify it and make the change").
+    // The marker he spoke ("no wait", "scratch that", "I mean", "make that", "sorry", "actually") should be gone
+    // from the pasted text along with the version it retracted. A marker that survives means the cleanup kept
+    // both versions. Not flagged in Verbatim (it is meant to keep everything).
+    if (r.mode !== "verbatim") {
+      for (const m of CORRECTION_MARKERS) {
+        const inSaid = m.exec(said);
+        if (!inSaid) continue;
+        corrections.seen++;
+        const kept = m.exec(fin);
+        if (kept) {
+          corrections.left++;
+          reasons.push(`self-correction marker left in the pasted text ("${kept[0].trim()}"): both versions kept?`);
+        }
+        break;
+      }
     }
 
     // Substitutions: a removed run straight followed by an added run, both
@@ -323,6 +347,8 @@ L.push(
 );
 L.push("");
 L.push(`Models: ${[...models].sort((a, b) => b[1] - a[1]).map(([m, n]) => `${m} ${n}`).join(", ")}.`);
+L.push("");
+L.push(`Self-corrections spoken: ${corrections.seen}. Marker still in the pasted text: ${corrections.left}${corrections.seen ? ` (${Math.round((100 * (corrections.seen - corrections.left)) / corrections.seen)}% resolved)` : ""}.`);
 L.push("");
 L.push("Diffs: ~~struck~~ = said but not pasted, **bold** = pasted but never said. Punctuation and capitals are ignored.");
 L.push("");
